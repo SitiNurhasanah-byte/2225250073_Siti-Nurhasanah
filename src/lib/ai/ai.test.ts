@@ -12,7 +12,12 @@ import {
   type MediatorRequest,
 } from './prompt';
 import { buildGeminiBody, classifyGeminiError, DEFAULT_MODEL, geminiUrl, readGeminiReply, RETRY_WITH_FALLBACK, USER_ERRORS } from './gemini';
-import { filterReply, historyForModel, resolveEndpoint, SAFE_HINT } from './mediator';
+import { filterReply, historyForModel, resolveEndpoint, SAFE_EXAMPLE_HINT, SAFE_HINT } from './mediator';
+import { cardContext, exampleContext, exampleSecrets, secretAnswerOf } from '../../features/rmt/aiContext';
+import { content, getItem, stepsFor } from '../content/loader';
+import { formatAnswer } from '../feedback/format';
+import type { Step } from '../content/schema';
+import { threadKey } from '../../store/useChatSessionStore';
 
 const base = { mode: 'hint', topic: 'Menghitung Gradien', problem: 'A(2, 3), B(4, 7). Berapa gradiennya?', functions: ['F19 Membentuk hubungan fungsional satuan'], tools: ['Tabel'], studentText: 'Aku bingung mulai dari mana' };
 
@@ -191,6 +196,115 @@ describe('penilaian pekerjaan siswa (kasus: Gari mengulang petunjuk padahal jawa
     ];
     expect(historyForModel(turns)).toEqual([{ role: 'student', text: work }, { role: 'gari', text: 'Bagus!' }]);
     expect(historyForModel([{ role: 'gari', text: 'x' }])).toEqual([]);
+  });
+});
+
+describe('Gari AI di kartu materi (mode concept)', () => {
+  it('setiap kartu di semua modul menghasilkan permintaan sah tanpa kunci jawaban', () => {
+    let cards = 0;
+    for (const module of content.modules.values()) {
+      module.cards.forEach((_, i) => {
+        const req = valid({ ...cardContext(module, i), studentText: 'Aku belum paham bagian ini' });
+        expect(req.mode).toBe('concept');
+        expect(req.answer).toBeUndefined();
+        expect(req.assessment).toBeUndefined();
+        expect(req.problem).toContain(module.cards[i].title);
+        cards++;
+      });
+    }
+    expect(cards).toBeGreaterThan(6);
+  });
+
+  it('prompt menjelaskan konsep kartu, RMT, dan tingkat bantuan naik bila bertanya lagi', () => {
+    const module = [...content.modules.values()][0];
+    const first = buildPrompt(valid({ ...cardContext(module, 0), studentText: 'Maksudnya apa?' }));
+    expect(first.turns[0].text).toContain('Kartu materi yang sedang dibaca');
+    expect(first.turns[0].text).toContain('Jembatan bahasa sehari-hari');
+    expect(first.turns[0].text).toContain('Tingkat bantuan: 1');
+    expect(first.turns[0].text).not.toContain('Penilaian aplikasi');
+    const history = [
+      { role: 'student', text: 'a?' }, { role: 'gari', text: 'x' },
+      { role: 'student', text: 'b?' }, { role: 'gari', text: 'y' },
+    ];
+    const later = buildPrompt(valid({ ...cardContext(module, 0), studentText: 'masih bingung', history }));
+    expect(later.turns[later.turns.length - 1].text).toContain('Tingkat bantuan: 2');
+  });
+});
+
+describe('Gari AI di contoh soal (mode example)', () => {
+  const examples = content.modules.map((module) => {
+    const item = getItem(module.example.itemId)!;
+    return { module, item, steps: stepsFor(item, module.example) };
+  });
+  const secretOf = (s: Step) => (s.kind === 'choice' ? s.options[s.answer] : secretAnswerOf(s));
+
+  it('semua modul punya contoh soal dari grup learning (bukan soal penelitian)', () => {
+    expect(examples).toHaveLength(6);
+    for (const { item } of examples) {
+      expect(item.group).toBe('learning');
+      expect(item.id).not.toMatch(/^PT-/);
+    }
+  });
+
+  it('konteks hanya contoh yang dibuka; hasil langkah yang belum dibuka tidak terkirim', () => {
+    for (const { module, item, steps } of examples) {
+      for (let shown = 0; shown <= steps.length; shown++) {
+        const req = valid({ ...exampleContext(module, item, steps, shown), studentText: 'Aku belum paham' });
+        expect(req.mode).toBe('example');
+        expect(req.answer).toBeUndefined();
+        expect(req.problem.length).toBeLessThan(LIMITS.problem); // tidak terpotong
+        expect(req.problem).toContain(item.context.slice(0, 40));
+        expect(req.problem).toContain(`Langkah dibuka: ${shown} dari ${steps.length}`);
+        steps.slice(0, shown).forEach((s) => expect(req.problem).toContain(formatAnswer(s)));
+        if (shown < steps.length) expect(req.problem).toContain(`BELUM dibuka (jangan sebut hasilnya): Langkah ${steps[shown].stage}`);
+        else expect(req.problem).toContain(item.explanation);
+        // Rahasia = hasil langkah yang belum dibuka dan belum tampil di konteks; semuanya memang tidak ada di konteks.
+        const secrets = exampleSecrets(steps, shown, req.problem);
+        secrets.forEach((s) => expect(leaksAnswer(req.problem, s)).toBe(false));
+        if (shown === steps.length) expect(secrets).toEqual([]);
+      }
+    }
+  });
+
+  it('konteks tidak memuat contoh soal modul lain', () => {
+    const [m1, m2] = examples;
+    const req = exampleContext(m1.module, m1.item, m1.steps, m1.steps.length);
+    expect(req.problem).not.toContain(m2.item.context.slice(0, 40));
+  });
+
+  it('penyaring mengganti balasan yang menyebut hasil langkah yang belum dibuka', () => {
+    const { module, item, steps } = examples.find((e) => e.item.id === 'BS-3' && e.steps.length > 3)!;
+    const shown = 1; // baru langkah 1 yang dibuka; langkah 2 (m = 2) dan seterusnya belum
+    const ctx = exampleContext(module, item, steps, shown);
+    const req = valid({ ...ctx, studentText: 'Langsung kasih persamaannya dong' });
+    const secrets = exampleSecrets(steps, shown, ctx.problem);
+    expect(secrets).toContain(secretOf(steps.find((s) => s.kind === 'equation')!));
+    expect(filterReply(req, 'Persamaannya $y = 2x - 1$.', secrets)).toEqual({ ok: true, reply: SAFE_EXAMPLE_HINT, local: true });
+    const safe = 'Coba lihat lagi: titik mana yang diketahui?';
+    expect(filterReply(req, safe, secrets)).toEqual({ ok: true, reply: safe });
+    // Setelah semua langkah dibuka, menyebut persamaannya bukan kebocoran.
+    const done = 'Persamaannya $y = 2x - 1$.';
+    expect(filterReply(req, done, exampleSecrets(steps, steps.length, ''))).toEqual({ ok: true, reply: done });
+  });
+
+  it('prompt: urutan diketahui/ditanya → konsep → alasan langkah, bertahap, tingkat bantuan', () => {
+    const { module, item, steps } = examples[0];
+    const { turns } = buildPrompt(valid({ ...exampleContext(module, item, steps, 1), studentText: 'Kenapa begitu?' }));
+    expect(turns[0].text).toContain('Contoh soal yang sedang dibuka siswa');
+    expect(turns[0].text).toContain('apa yang diketahui dan apa yang ditanya');
+    expect(turns[0].text).toContain('JANGAN menceritakan ulang seluruh pembahasan');
+    expect(turns[0].text).toContain('Tingkat bantuan: 1');
+    expect(turns[0].text).not.toContain('Penilaian aplikasi');
+  });
+
+  it('riwayat contoh soal terpisah dari kartu materi dan latihan', () => {
+    const keys = [
+      threadKey('M5', 'contoh-BS-3', undefined, 'example'),
+      threadKey('M4', 'contoh-BS-3', undefined, 'example'),
+      threadKey('M5', 'kartu-1', undefined, 'concept'),
+      threadKey('M5', 'BS-3', 2, 'hint'),
+    ];
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });
 

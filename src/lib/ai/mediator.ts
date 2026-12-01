@@ -15,15 +15,22 @@ export type MediatorResult = { ok: true; reply: string; local?: boolean } | { ok
 export const SAFE_HINT =
   'Gari tidak boleh menyebut jawabannya dulu 🙂 Tulis langkah hitungmu satu per satu di sini, nanti Gari bantu cek. Bagian mana yang sudah kamu hitung?';
 
+/** Pengganti di halaman contoh soal: hasil langkah yang belum dibuka tidak disebut. */
+export const SAFE_EXAMPLE_HINT =
+  'Gari belum mau menyebut hasil langkah itu 🙂 Coba pikirkan dulu: apa yang perlu dihitung di langkah berikutnya? Setelah itu, buka langkahnya untuk mencocokkan.';
+
 /**
- * Penyaring kebocoran mode hint. Tidak menyaring jika kunci itu sudah ditulis siswa sendiri
+ * Penyaring kebocoran mode hint (kunci langkah latihan) dan example (hasil langkah contoh yang belum dibuka).
+ * Tidak menyaring jika kunci itu sudah ditulis siswa sendiri
  * (mis. siswa menulis "Rp55.000" lalu Gari mengonfirmasinya) — itu konfirmasi, bukan kebocoran.
  */
-export function filterReply(request: MediatorRequest, reply: string, secretAnswer?: string): MediatorResult {
-  if (request.mode !== 'hint' || !leaksAnswer(reply, secretAnswer)) return { ok: true, reply };
+export function filterReply(request: MediatorRequest, reply: string, secretAnswer?: string | string[]): MediatorResult {
+  if (request.mode !== 'hint' && request.mode !== 'example') return { ok: true, reply };
   const ownTexts = [request.studentText, ...(request.history ?? []).filter((t) => t.role === 'student').map((t) => t.text)];
-  if (studentWroteAnswer(ownTexts, secretAnswer)) return { ok: true, reply };
-  return { ok: true, reply: SAFE_HINT, local: true };
+  const secrets = (Array.isArray(secretAnswer) ? secretAnswer : [secretAnswer]).filter((s): s is string => Boolean(s));
+  const leaked = secrets.some((s) => leaksAnswer(reply, s) && !studentWroteAnswer(ownTexts, s));
+  if (!leaked) return { ok: true, reply };
+  return { ok: true, reply: request.mode === 'example' ? SAFE_EXAMPLE_HINT : SAFE_HINT, local: true };
 }
 
 /**
@@ -43,10 +50,10 @@ export function historyForModel(turns: ChatTurn[] | undefined): ChatTurn[] {
 
 /**
  * Bertanya kepada Gari AI (Netlify Function → Google Gemini).
- * `secretAnswer` (mode hint) TIDAK dikirim ke server; hanya dipakai di perangkat untuk mencegah balasan
+ * `secretAnswer` (mode hint/example) TIDAK dikirim ke server; hanya dipakai di perangkat untuk mencegah balasan
  * yang membocorkan kunci. `testToken` adalah kode uji guru/peneliti (mode uji, docs/09 §2a).
  */
-export async function askMediator(request: MediatorRequest, testToken: string, secretAnswer?: string): Promise<MediatorResult> {
+export async function askMediator(request: MediatorRequest, testToken: string, secretAnswer?: string | string[]): Promise<MediatorResult> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { ok: false, message: 'Gari AI perlu internet. Kamu tetap bisa memakai petunjuk bertingkat di bawah.' };
   }

@@ -22,6 +22,18 @@ const copy = {
     placeholder: 'Mis. "Karena setiap x naik 1, y naik 2"',
     send: 'Minta tanggapan',
   },
+  concept: {
+    open: '💬 Tanya Gari AI tentang materi ini',
+    label: 'Bagian mana dari materi ini yang belum kamu pahami?',
+    placeholder: 'Mis. "Kenapa gradien itu selisih y dibagi selisih x?"',
+    send: 'Kirim ke Gari',
+  },
+  example: {
+    open: '💬 Tanya Gari AI tentang contoh soal ini',
+    label: 'Bagian mana dari contoh soal ini yang ingin kamu pahami?',
+    placeholder: 'Mis. "Kenapa langkah ini dikurangi dulu?"',
+    send: 'Kirim ke Gari',
+  },
   journal: {
     open: '💬 Minta tanggapan Gari AI',
     label: 'Isi jurnalmu akan dikirim ke Gari AI',
@@ -36,7 +48,7 @@ interface Props {
   itemId?: string;
   stage?: number;
   /** Mode hint: kunci yang dipakai di perangkat untuk menyaring balasan, tidak dikirim. */
-  secretAnswer?: string;
+  secretAnswer?: string | string[];
   /** Mode journal: teks sudah disusun dari formulir jurnal. */
   presetText?: string;
   /** Mode hint: jejak usaha siswa pada langkah ini. */

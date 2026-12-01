@@ -47,7 +47,7 @@ export interface JournalEntry {
   timestamp: string;
 }
 
-export type AiMode = 'hint' | 'evidence' | 'journal';
+export type AiMode = 'hint' | 'evidence' | 'journal' | 'concept' | 'example';
 
 /** Catatan percakapan dengan Gari AI (tanpa identitas siswa). */
 export interface AiLog {

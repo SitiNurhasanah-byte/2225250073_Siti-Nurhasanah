@@ -4,6 +4,8 @@ import { Card, ProgressBar } from '../../components/Card';
 import { MathText } from '../../components/MathText';
 import { CartesianPlane } from '../../components/CartesianPlane';
 import { describeGraph, graphToPlane } from '../../components/graphProps';
+import { AskGari } from '../rmt/AskGari';
+import { cardContext } from '../rmt/aiContext';
 
 interface Props {
   module: Module;
@@ -44,6 +46,9 @@ export function LessonCards({ module, index, onIndex, onFinish }: Props) {
           <Button onClick={() => onIndex(index + 1)}>Lanjut →</Button>
         )}
       </div>
+
+      {/* Gari AI (mode uji): hanya tampil jika diaktifkan dengan kode uji; percakapan terpisah per kartu. */}
+      <AskGari key={`${module.id}-${index}`} context={cardContext(module, index)} moduleId={module.id} itemId={`kartu-${index + 1}`} />
 
       <div className="text-center">
         <ButtonLink to="/lab" variant="ghost">

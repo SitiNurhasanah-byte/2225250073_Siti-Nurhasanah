@@ -217,6 +217,16 @@ dan `cognitiveFunctions` di setiap langkah soal. Semua divalidasi oleh `npm run 
   Format Gemini (body, pembacaan balasan, pemetaan galat) ada di `src/lib/ai/gemini.ts`.
 - **Riwayat percakapan**: per langkah selama sesi (`useChatSessionStore`, tidak permanen). Enam giliran terakhir
   dikirim sebagai giliran `user`/`model`. Balasan pengganti dari perangkat (lihat Pengaman) tidak dikirim ulang.
+- **Di kartu materi** (mode `concept`, semua modul): tombol "Tanya Gari AI tentang materi ini" di bawah kartu.
+  Konteks yang dikirim: isi kartu yang sedang dibaca + jembatan bahasa sehari-hari modul (tanpa kunci soal).
+  Gari menjelaskan konsep kartu itu saja (bahasa sehari-hari → alat matematis → makna), satu bagian per balasan,
+  diakhiri satu pertanyaan pengecek pemahaman; tingkat bantuan naik jika siswa bertanya lagi. Percakapan terpisah per kartu.
+- **Di contoh soal** (mode `example`, semua modul): tombol "Tanya Gari AI tentang contoh soal ini" di bawah panel langkah.
+  Konteks yang dikirim: contoh yang sedang dibuka saja (soal, diketahui, ditanya) + langkah yang SUDAH dibuka siswa
+  (hasil dan alasannya) + pertanyaan langkah berikutnya TANPA hasilnya. Hasil langkah yang belum dibuka tidak dikirim,
+  dan balasan yang menyebutnya diganti di perangkat. Gari membimbing bertahap: diketahui/ditanya → konsep dan alat →
+  alasan satu langkah per balasan; bantuan makin konkret bila siswa bertanya lagi. Percakapan terpisah per modul dan
+  contoh soal (M4 dan M5 memakai BS-3 tetapi tidak berbagi percakapan), terpisah dari kartu materi dan latihan.
 - **Penilaian pekerjaan siswa** (`src/lib/feedback/assessWork.ts`, berjalan di perangkat): pekerjaan yang ditulis
   siswa di chat dicocokkan dengan kunci langkah (hitungan per baris dan hasil akhir, format angka Indonesia).
   Hasilnya `BENAR` / `SALAH` (beserta baris yang keliru atau diagnosis miskonsepsi) / `BELUM LENGKAP` /

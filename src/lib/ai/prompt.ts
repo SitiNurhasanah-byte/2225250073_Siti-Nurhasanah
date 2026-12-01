@@ -5,7 +5,11 @@
  * Tidak bergantung pada penyedia AI tertentu; format Gemini ada di ./gemini.ts.
  */
 
-export type MediatorMode = 'hint' | 'evidence' | 'journal';
+/**
+ * concept = siswa bertanya tentang kartu materi (pembahasan konsep) sebelum contoh soal dan latihan.
+ * example = siswa bertanya tentang contoh soal yang sedang dibuka (pembahasan bertahap).
+ */
+export type MediatorMode = 'hint' | 'evidence' | 'journal' | 'concept' | 'example';
 
 /** Satu giliran percakapan sebelumnya dalam sesi belajar yang sama. */
 export interface ChatTurn {
@@ -76,7 +80,7 @@ export interface Prompt {
 
 export const LIMITS = {
   topic: 120,
-  problem: 2000,
+  problem: 4000, // contoh soal M6 (BS-1) dengan semua langkah dibuka ±3.100 karakter
   studentText: 600,
   list: 8,
   listItem: 120,
@@ -85,7 +89,7 @@ export const LIMITS = {
   body: 12000,
 } as const;
 
-const MODES: MediatorMode[] = ['hint', 'evidence', 'journal'];
+const MODES: MediatorMode[] = ['hint', 'evidence', 'journal', 'concept', 'example'];
 const VERDICTS: WorkVerdict[] = ['correct', 'wrong', 'incomplete', 'none', 'followup'];
 
 /**
@@ -164,6 +168,27 @@ const MODE_TASK: Record<MediatorMode, string> = {
   journal:
     'Siswa menulis jurnal refleksi RMT setelah latihan. Tanggapi isinya: kuatkan rasa mampu dengan menyebut hal ' +
     'spesifik yang ia pahami, lalu beri satu saran fungsi kognitif yang bisa dilatih berikutnya.',
+  concept:
+    'Siswa sedang membaca kartu materi (konsep baru, sebelum contoh soal dan latihan) dan bertanya tentang isinya. ' +
+    'Jelaskan HANYA konsep pada kartu ini, satu bagian kecil per balasan: mulai dari bahasa/pengalaman sehari-hari (Fase II), ' +
+    'lalu hubungkan dengan alat matematis modul ini, dan beri MAKNA mengapa konsep itu dipakai. Boleh memakai contoh kecil dengan angka sendiri. ' +
+    'Akhiri dengan satu pertanyaan untuk mengecek pemahaman. Jika siswa menanyakan jawaban soal latihan, jangan beri jawabannya; ' +
+    'ajak dia memahami konsepnya dulu.',
+  example:
+    'Siswa sedang mempelajari CONTOH SOAL yang dibahas langkah demi langkah dan bertanya kepada Gari. ' +
+    'Bimbing proses berpikirnya; JANGAN menceritakan ulang seluruh pembahasan. Urutannya: ' +
+    '(1) jika siswa belum paham soalnya, mulai dari apa yang diketahui dan apa yang ditanya; ' +
+    '(2) bantu mengenali konsep dan alat matematis yang dipakai; ' +
+    '(3) jelaskan ALASAN satu langkah yang sudah dibuka per balasan, kaitkan dengan konsepnya. ' +
+    'Bahas hanya langkah yang SUDAH dibuka. Untuk langkah yang belum dibuka, ajukan pertanyaan pemandu agar siswa memikirkannya ' +
+    'sendiri dan JANGAN menyebut hasilnya; siswa bisa menekan tombol langkah berikutnya. ' +
+    'Jika siswa sudah paham suatu langkah, ajak ke langkah berikutnya. Jika siswa kesulitan, sederhanakan dengan situasi ' +
+    'sehari-hari atau contoh kecil dengan angka lain. Jika siswa meminta jawaban akhir, arahkan kembali ke proses berpikirnya.',
+};
+
+const PROBLEM_LABEL: Partial<Record<MediatorMode, string>> = {
+  concept: 'Kartu materi yang sedang dibaca',
+  example: 'Contoh soal yang sedang dibuka siswa',
 };
 
 const SUPPORT_TEXT: Record<1 | 2 | 3, string> = {
@@ -309,7 +334,7 @@ export function buildPrompt(req: MediatorRequest): Prompt {
     `Fungsi kognitif yang relevan: ${req.functions.join('; ') || '-'}`,
     `Alat matematis yang relevan: ${req.tools.join('; ') || '-'}`,
   ];
-  if (req.problem) context.push(`Soal/langkah:\n${req.problem}`);
+  if (req.problem) context.push(`${PROBLEM_LABEL[req.mode] ?? 'Soal/langkah'}:\n${req.problem}`);
   if (req.mode === 'evidence' && req.answer) context.push(`Jawaban benar yang sudah ditemukan siswa: ${req.answer}`);
 
   const status: string[] = [];
@@ -325,6 +350,9 @@ export function buildPrompt(req: MediatorRequest): Prompt {
         if (req.attempt.diagnosis) status.push(`Diagnosis aplikasi untuk jawaban itu: ${req.attempt.diagnosis}`);
       }
     }
+  } else if (req.mode === 'concept' || req.mode === 'example') {
+    // Makin sering siswa bertanya tentang kartu/contoh yang sama, makin konkret penjelasannya (beban intrinsik).
+    status.push(`Tingkat bantuan: ${SUPPORT_TEXT[supportLevel(undefined, priorStudentTurns)]}`);
   }
 
   const turns: PromptTurn[] = history.map((t) => ({

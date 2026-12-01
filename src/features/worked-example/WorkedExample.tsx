@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import type { Item, Step } from '../../lib/content/schema';
+import type { Item, Module, Step } from '../../lib/content/schema';
+import { AskGari } from '../rmt/AskGari';
+import { exampleContext, exampleSecrets } from '../rmt/aiContext';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { Feedback } from '../../components/Feedback';
@@ -12,9 +14,11 @@ import { SolvedStep } from '../practice/StepView';
  * Contoh soal bertahap (F4, worked example): langkah dibuka satu per satu oleh siswa,
  * setiap langkah memuat apa yang dilakukan dan alasannya. Tidak ada auto-advance (EL04).
  */
-export function WorkedExample({ item, steps, onDone }: { item: Item; steps: Step[]; onDone: () => void }) {
+export function WorkedExample({ module, item, steps, onDone }: { module: Module; item: Item; steps: Step[]; onDone: () => void }) {
   const [shown, setShown] = useState(0);
   const allShown = shown >= steps.length;
+  // Gari AI hanya melihat contoh ini dan langkah yang sudah dibuka; hasil langkah berikutnya disaring di perangkat.
+  const gariContext = exampleContext(module, item, steps, shown);
 
   return (
     <div className="space-y-4">
@@ -54,6 +58,15 @@ export function WorkedExample({ item, steps, onDone }: { item: Item; steps: Step
           </div>
         </Card>
       )}
+
+      {/* Gari AI (mode uji): hanya tampil jika diaktifkan dengan kode uji; percakapan sendiri per contoh soal. */}
+      <AskGari
+        key={`${module.id}-${item.id}`}
+        context={gariContext}
+        moduleId={module.id}
+        itemId={`contoh-${item.id}`}
+        secretAnswer={exampleSecrets(steps, shown, gariContext.problem)}
+      />
     </div>
   );
 }

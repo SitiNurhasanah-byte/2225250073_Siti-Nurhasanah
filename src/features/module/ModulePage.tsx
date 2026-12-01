@@ -66,7 +66,7 @@ export function ModulePage() {
     );
   } else if (phase === 'contoh') {
     const item = getItem(module.example.itemId)!;
-    body = <WorkedExample item={item} steps={stepsFor(item, module.example)} onDone={() => go('latihan')} />;
+    body = <WorkedExample key={module.id} module={module} item={item} steps={stepsFor(item, module.example)} onDone={() => go('latihan')} />;
   } else if (phase === 'latihan') {
     const practiceIndex = Math.min(progress.practiceIndex, module.practice.length - 1);
     const ref = module.practice[practiceIndex];
