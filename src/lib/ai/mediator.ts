@@ -49,11 +49,11 @@ export function historyForModel(turns: ChatTurn[] | undefined): ChatTurn[] {
 }
 
 /**
- * Bertanya kepada Gari AI (Netlify Function → Google Gemini).
+ * Bertanya kepada Gari AI (Netlify Function → penyedia AI di server; bawaan Cloudflare Workers AI).
  * `secretAnswer` (mode hint/example) TIDAK dikirim ke server; hanya dipakai di perangkat untuk mencegah balasan
- * yang membocorkan kunci. `testToken` adalah kode uji guru/peneliti (mode uji, docs/09 §2a).
+ * yang membocorkan kunci. Tanpa kode aktivasi dan tanpa kredensial apa pun di permintaan.
  */
-export async function askMediator(request: MediatorRequest, testToken: string, secretAnswer?: string | string[]): Promise<MediatorResult> {
+export async function askMediator(request: MediatorRequest, secretAnswer?: string | string[]): Promise<MediatorResult> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { ok: false, message: 'Gari AI perlu internet. Kamu tetap bisa memakai petunjuk bertingkat di bawah.' };
   }
@@ -67,7 +67,7 @@ export async function askMediator(request: MediatorRequest, testToken: string, s
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Gari-Test-Token': testToken },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(25000),
     });

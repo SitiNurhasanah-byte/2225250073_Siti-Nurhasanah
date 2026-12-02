@@ -17,6 +17,7 @@
     "deploy": "npm run test && npm run build && netlify deploy --prod --dir=dist --no-build"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@capacitor/app": "^7.1.2",
     "katex": "^0.16.47",
     "react": "^18.3.1",

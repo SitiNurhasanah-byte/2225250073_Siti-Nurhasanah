@@ -31,7 +31,7 @@ function Choice<T extends string>({ name, value, options, onChange }: { name: st
 /** L11 Pengaturan & Ekspor (F11). */
 export function SettingsPage() {
   const progress = useProgressStore();
-  const { fontScale, theme, aiEnabled, aiTestToken, setFontScale, setTheme, setAiEnabled, setAiTestToken } = useSettingsStore();
+  const { fontScale, theme, aiEnabled, setFontScale, setTheme, setAiEnabled } = useSettingsStore();
   const [message, setMessage] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -57,23 +57,12 @@ export function SettingsPage() {
       </Card>
 
       <Card className="space-y-3">
-        <h2 className="font-semibold">Gari AI (mode uji – khusus guru/peneliti)</h2>
+        <h2 className="font-semibold">Gari AI</h2>
         <p className="text-sm text-muted">
-          Gari AI memakai Google Gemini. Ketentuan Gemini API tidak mengizinkan pemakaian oleh pengguna di bawah 18 tahun,
-          jadi fitur ini hanya untuk uji coba oleh orang dewasa. Teks yang diketik dikirim ke Google tanpa kode siswa
-          dan, pada versi gratis, dapat dipakai Google untuk mengembangkan layanannya.
+          Gari AI adalah program komputer (AI) yang membantumu berpikir dengan pertanyaan, bukan memberi kunci jawaban.
+          Pesanmu dikirim ke layanan AI lewat internet tanpa kode siswa. Jangan tulis nama, nomor HP, atau data pribadi lain.
         </p>
-        <label className="block text-sm font-semibold" htmlFor="ai-token">Kode uji dari pengelola aplikasi</label>
-        <input
-          id="ai-token"
-          type="password"
-          autoComplete="off"
-          value={aiTestToken}
-          onChange={(e) => setAiTestToken(e.target.value)}
-          className="w-full rounded-card border border-border bg-surface p-2"
-        />
-        <Choice<'on' | 'off'> name="Gari AI" value={aiEnabled ? 'on' : 'off'} onChange={(v) => setAiEnabled(v === 'on')} options={[['on', 'Aktif'], ['off', 'Nonaktif']]} />
-        {aiEnabled && !aiTestToken && <p className="text-sm text-muted">ⓘ Isi kode uji agar tombol Gari AI muncul di latihan.</p>}
+        <Choice<'on' | 'off'> name="Gari AI" value={aiEnabled ? 'on' : 'off'} onChange={(v) => setAiEnabled(v === 'on')} options={[['on', 'Tampilkan'], ['off', 'Sembunyikan']]} />
       </Card>
 
       <Card className="space-y-2">

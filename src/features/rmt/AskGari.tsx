@@ -59,13 +59,12 @@ interface Props {
 }
 
 /**
- * Gari AI – Asisten Belajar Matematika: mediator RMT berbasis Google Gemini (docs/11 §4 dan §6).
- * MODE UJI: hanya tampil jika guru/peneliti mengaktifkannya dan mengisi kode uji di Pengaturan.
+ * Gari AI – Asisten Belajar Matematika: mediator RMT lewat /api/mediator (docs/11 §4 dan §6).
+ * Tampil tanpa kode aktivasi; bisa disembunyikan di Pengaturan. Petunjuk bertingkat tetap jadi cadangan offline.
  * Riwayat percakapan bertahan selama sesi belajar. Tanpa ilustrasi maskot (area soal, docs/04 §7.3).
  */
 export function AskGari({ context, moduleId, itemId, stage, secretAnswer, presetText, attempt, assess, onReply }: Props) {
   const aiEnabled = useSettingsStore((s) => s.aiEnabled);
-  const testToken = useSettingsStore((s) => s.aiTestToken);
   const addAiLog = useProgressStore((s) => s.addAiLog);
   const key = threadKey(moduleId, itemId, stage, context.mode);
   const thread = useChatSessionStore((s) => s.threads[key]);
@@ -78,7 +77,7 @@ export function AskGari({ context, moduleId, itemId, stage, secretAnswer, preset
   const turns = thread ?? [];
   const inputId = `ask-${context.mode}-${stage ?? 'j'}`;
 
-  if (!aiEnabled || !testToken) return null;
+  if (!aiEnabled) return null;
 
   async function send() {
     const studentText = (presetText ?? text).trim();
@@ -90,7 +89,7 @@ export function AskGari({ context, moduleId, itemId, stage, secretAnswer, preset
     setError(null);
     const earlier = turns.filter((t) => t.role === 'student').map((t) => t.text);
     const assessment = context.mode === 'hint' ? assess?.(studentText, earlier) : undefined;
-    const result = await askMediator({ ...context, studentText, attempt, assessment, history: turns }, testToken, secretAnswer);
+    const result = await askMediator({ ...context, studentText, attempt, assessment, history: turns }, secretAnswer);
     setLoading(false);
     if (!result.ok) {
       setError(result.message);

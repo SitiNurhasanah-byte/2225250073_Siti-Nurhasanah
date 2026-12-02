@@ -8,16 +8,24 @@ interface SettingsState {
   fontScale: FontScale;
   theme: Theme;
   /**
-   * Gari AI (Google Gemini) — MODE UJI, bawaan nonaktif. Ketentuan Gemini API melarang pemakaian oleh
-   * pengguna di bawah 18 tahun, jadi hanya guru/peneliti dewasa yang mengaktifkannya (docs/09 §2a).
+   * Gari AI aktif secara bawaan, tanpa kode aktivasi. Ini hanya preferensi tampilan:
+   * siswa/guru bisa menyembunyikannya (CLAUDE.md aturan 8: Gari AI opsional dan bisa dimatikan).
    */
   aiEnabled: boolean;
-  /** Kode uji dari pengelola (dicocokkan dengan GARI_TEST_TOKEN di server). Disimpan hanya di perangkat ini. */
-  aiTestToken: string;
   setAiEnabled: (v: boolean) => void;
-  setAiTestToken: (v: string) => void;
   setFontScale: (v: FontScale) => void;
   setTheme: (v: Theme) => void;
+}
+
+/**
+ * Versi 0 menyimpan aiEnabled (bawaan nonaktif) dan aiTestToken (kode uji). Versi 1: kode uji dihapus
+ * dari perangkat dan Gari AI diaktifkan, karena nilai nonaktif lama berasal dari mode uji, bukan pilihan siswa.
+ */
+export function migrateSettings(persisted: unknown, version: number): unknown {
+  if (version >= 1 || typeof persisted !== 'object' || persisted === null) return persisted;
+  const { aiTestToken: _removed, ...rest } = persisted as Record<string, unknown>;
+  void _removed;
+  return { ...rest, aiEnabled: true };
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -25,13 +33,16 @@ export const useSettingsStore = create<SettingsState>()(
     (set) => ({
       fontScale: 'normal',
       theme: 'system',
-      aiEnabled: false,
-      aiTestToken: '',
+      aiEnabled: true,
       setAiEnabled: (aiEnabled) => set({ aiEnabled }),
-      setAiTestToken: (aiTestToken) => set({ aiTestToken: aiTestToken.trim() }),
       setFontScale: (fontScale) => set({ fontScale }),
       setTheme: (theme) => set({ theme }),
     }),
-    { name: 'garisku-settings', storage: createJSONStorage(() => localStorage) },
+    {
+      name: 'garisku-settings',
+      version: 1,
+      migrate: (persisted, version) => migrateSettings(persisted, version) as SettingsState,
+      storage: createJSONStorage(() => localStorage),
+    },
   ),
 );

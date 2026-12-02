@@ -59,7 +59,7 @@ export function WorkedExample({ module, item, steps, onDone }: { module: Module;
         </Card>
       )}
 
-      {/* Gari AI (mode uji): hanya tampil jika diaktifkan dengan kode uji; percakapan sendiri per contoh soal. */}
+      {/* Gari AI: tampil tanpa kode aktivasi (bisa disembunyikan di Pengaturan); percakapan sendiri per contoh soal. */}
       <AskGari
         key={`${module.id}-${item.id}`}
         context={gariContext}

@@ -47,7 +47,7 @@ export function LessonCards({ module, index, onIndex, onFinish }: Props) {
         )}
       </div>
 
-      {/* Gari AI (mode uji): hanya tampil jika diaktifkan dengan kode uji; percakapan terpisah per kartu. */}
+      {/* Gari AI: tampil tanpa kode aktivasi (bisa disembunyikan di Pengaturan); percakapan terpisah per kartu. */}
       <AskGari key={`${module.id}-${index}`} context={cardContext(module, index)} moduleId={module.id} itemId={`kartu-${index + 1}`} />
 
       <div className="text-center">

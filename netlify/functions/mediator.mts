@@ -1,15 +1,39 @@
 /**
- * Netlify Function: Gari AI – Asisten Belajar Matematika → Google Gemini API.
+ * Netlify Function: Gari AI – Asisten Belajar Matematika → penyedia AI (server-side).
  *
- * - Kunci API HANYA di server: env var GEMINI_API_KEY (tidak pernah dibundel ke aplikasi).
- * - MODE UJI: permintaan wajib membawa header X-Gari-Test-Token yang sama dengan env var GARI_TEST_TOKEN.
- *   Ketentuan Gemini API melarang pemakaian di aplikasi untuk pengguna di bawah 18 tahun,
- *   jadi Gari AI hanya dibuka untuk guru/peneliti dewasa (docs/09 §2a).
+ * PENYEDIA AI: env AI_PROVIDER =
+ *   - "cloudflare" (bawaan bila kosong): Cloudflare Workers AI, env CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN,
+ *     opsional CLOUDFLARE_MODEL (bawaan @cf/google/gemma-4-26b-a4b-it).
+ *   - "gemini": env GEMINI_API_KEY (opsional GEMINI_MODEL, GEMINI_FALLBACK_MODEL).
+ *     PERHATIAN: ketentuan Gemini API melarang pengguna < 18 tahun; jangan dipakai untuk siswa.
+ *   - "anthropic": env ANTHROPIC_API_KEY (opsional ANTHROPIC_MODEL, ANTHROPIC_EFFORT).
+ *   Nilai lain ditolak (gagal tertutup).
  *
- * Atur: npx netlify env:set GEMINI_API_KEY <kunci>  dan  npx netlify env:set GARI_TEST_TOKEN <kode-uji>
+ * Tanpa kode aktivasi: siswa memakai Gari AI langsung. Pengamanan yang tetap berlaku: token/kunci hanya di
+ * server, CORS allowlist, POST saja, batas ukuran & validasi isi, batas laju per IP dan per instance,
+ * batas waktu, tanpa percobaan ulang ke penyedia (kecuali model cadangan Gemini), log tanpa isi percakapan.
  */
-import { timingSafeEqual } from 'node:crypto';
-import { LIMITS, buildPrompt, tidyReply, validateRequest } from '../../src/lib/ai/prompt';
+import Anthropic from '@anthropic-ai/sdk';
+import { LIMITS, buildPrompt, tidyReply, validateRequest, type Prompt } from '../../src/lib/ai/prompt';
+import { PROVIDER_KEY_ENV, resolveProvider } from '../../src/lib/ai/provider';
+import {
+  ANTHROPIC_DEFAULT_MODEL,
+  ANTHROPIC_USER_ERRORS,
+  buildAnthropicParams,
+  classifyAnthropicError,
+  readAnthropicReply,
+  resolveEffort,
+  type AnthropicErrorKind,
+} from '../../src/lib/ai/anthropic';
+import {
+  CLOUDFLARE_DEFAULT_MODEL,
+  CLOUDFLARE_USER_ERRORS,
+  buildCloudflareBody,
+  classifyCloudflareError,
+  cloudflareUrl,
+  readCloudflareReply,
+  type CloudflareErrorKind,
+} from '../../src/lib/ai/cloudflare';
 import {
   DEFAULT_FALLBACK_MODEL,
   DEFAULT_MODEL,
@@ -34,25 +58,26 @@ const ALLOWED_ORIGINS = [
 /** Batas total waktu agar tetap di bawah batas eksekusi Netlify Function (±10 detik). */
 const DEADLINE_MS = 9000;
 
-// Pembatas sederhana per instance (upaya terbaik, bukan jaminan): 20 permintaan / 10 menit / IP.
+// Pembatas di memori per instance (upaya terbaik, bukan jaminan: hilang saat instance baru dibuat dan
+// tidak dibagi antar-instance): 20 permintaan / 10 menit / IP, dan 300 permintaan / 10 menit per instance.
+// Satu kelas di sekolah sering berbagi satu IP, jadi batas per IP tidak diperketat.
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_PER_WINDOW = 20;
+const MAX_PER_INSTANCE = 300;
 const hits = new Map<string, number[]>();
+let instanceHits: number[] = [];
 
 function rateLimited(ip: string): boolean {
   const now = Date.now();
+  instanceHits = instanceHits.filter((t) => now - t < WINDOW_MS);
+  if (instanceHits.length >= MAX_PER_INSTANCE) return true;
   const recent = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
   recent.push(now);
   hits.set(ip, recent);
   if (hits.size > 5000) hits.clear();
-  return recent.length > MAX_PER_WINDOW;
-}
-
-function sameSecret(given: string | null, expected: string): boolean {
-  if (!given) return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+  if (recent.length > MAX_PER_WINDOW) return true;
+  instanceHits.push(now);
+  return false;
 }
 
 function json(status: number, body: unknown, origin: string | null): Response {
@@ -107,7 +132,7 @@ export default async (req: Request, context: NetlifyContext): Promise<Response> 
         ? {
             'Access-Control-Allow-Origin': origin!,
             'Access-Control-Allow-Methods': 'POST, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type, X-Gari-Test-Token',
+            'Access-Control-Allow-Headers': 'Content-Type',
             'Access-Control-Max-Age': '86400',
             Vary: 'Origin',
           }
@@ -117,11 +142,16 @@ export default async (req: Request, context: NetlifyContext): Promise<Response> 
   if (!allowed) return json(403, { error: 'Asal permintaan tidak diizinkan.' }, null);
   if (req.method !== 'POST') return json(405, { error: 'Gunakan POST.' }, corsOrigin);
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  const testToken = process.env.GARI_TEST_TOKEN;
-  if (!apiKey || !testToken) return json(503, { error: 'Gari AI belum diaktifkan oleh pengelola aplikasi.' }, corsOrigin);
-  if (!sameSecret(req.headers.get('x-gari-test-token'), testToken)) {
-    return json(403, { error: 'Gari AI sedang dalam mode uji. Kode uji di Pengaturan belum benar.' }, corsOrigin);
+  const provider = resolveProvider(process.env.AI_PROVIDER);
+  if (!provider) {
+    console.error('AI_PROVIDER tidak dikenal; isi "cloudflare", "gemini", atau "anthropic".');
+    return json(503, { error: 'Gari AI belum diaktifkan oleh pengelola aplikasi.' }, corsOrigin);
+  }
+  const apiKey = process.env[PROVIDER_KEY_ENV[provider]];
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  if (!apiKey || (provider === 'cloudflare' && !accountId)) {
+    console.error(`Gari AI: env untuk penyedia ${provider} belum lengkap.`);
+    return json(503, { error: 'Gari AI belum diaktifkan oleh pengelola aplikasi.' }, corsOrigin);
   }
 
   if (rateLimited(context?.ip ?? 'unknown')) {
@@ -140,6 +170,49 @@ export default async (req: Request, context: NetlifyContext): Promise<Response> 
   if (!parsed.ok) return json(400, { error: parsed.error }, corsOrigin);
 
   const prompt = buildPrompt(parsed.value);
+  if (provider === 'cloudflare') return runCloudflare(prompt, accountId!, apiKey, startedAt, corsOrigin);
+  return provider === 'anthropic'
+    ? runAnthropic(prompt, apiKey, startedAt, corsOrigin)
+    : runGemini(prompt, apiKey, startedAt, corsOrigin);
+};
+
+/**
+ * Jalur Cloudflare Workers AI (bawaan). Satu panggilan, tanpa percobaan ulang (hemat kuota/Neuron).
+ * Token di header Authorization (bukan URL). Log hanya jenis & status galat, bukan prompt atau token.
+ */
+async function runCloudflare(prompt: Prompt, accountId: string, apiToken: string, startedAt: number, corsOrigin: string | null): Promise<Response> {
+  const model = process.env.CLOUDFLARE_MODEL || CLOUDFLARE_DEFAULT_MODEL;
+  const remaining = DEADLINE_MS - (Date.now() - startedAt);
+  let failure: CloudflareErrorKind | 'blocked' | 'empty' | 'timeout';
+  try {
+    const res = await fetch(cloudflareUrl(accountId, model), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildCloudflareBody(prompt)),
+      signal: AbortSignal.timeout(Math.max(remaining, 1000)),
+    });
+    const data: unknown = await res.json().catch(() => ({}));
+    const success = (data as { success?: boolean }).success;
+    if (!res.ok || success === false) {
+      failure = classifyCloudflareError(res.ok ? 400 : res.status);
+      console.error(`Cloudflare ${model} error`, res.status, failure);
+    } else {
+      const reply = readCloudflareReply(data);
+      if (reply.ok) return json(200, { reply: tidyReply(reply.text), model }, corsOrigin);
+      failure = reply.kind;
+      console.error(`Cloudflare ${model} reply`, failure);
+    }
+  } catch (err) {
+    const timeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+    failure = timeout ? 'timeout' : 'unknown';
+    console.error(`Cloudflare ${model} failure`, failure);
+  }
+  const result = CLOUDFLARE_USER_ERRORS[failure];
+  return json(result.status, { error: result.message }, corsOrigin);
+}
+
+/** Jalur Google Gemini (bawaan). Logika sama seperti sebelum dukungan Anthropic ditambahkan. */
+async function runGemini(prompt: Prompt, apiKey: string, startedAt: number, corsOrigin: string | null): Promise<Response> {
   const primary = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   const fallback = process.env.GEMINI_FALLBACK_MODEL ?? DEFAULT_FALLBACK_MODEL;
   const models = [primary, fallback].filter((m, i, all) => m && m !== 'none' && all.indexOf(m) === i);
@@ -157,4 +230,30 @@ export default async (req: Request, context: NetlifyContext): Promise<Response> 
   }
   const failure = USER_ERRORS[last.ok ? 'unknown' : last.kind];
   return json(failure.status, { error: failure.message }, corsOrigin);
-};
+}
+
+/**
+ * Jalur Anthropic (Claude), aktif hanya jika AI_PROVIDER=anthropic. Kunci dari env ANTHROPIC_API_KEY (server).
+ * Tanpa percobaan ulang SDK (maxRetries 0) agar tetap di bawah batas waktu fungsi; penolakan ditangani
+ * fallback sisi server Anthropic di dalam satu panggilan.
+ */
+async function runAnthropic(prompt: Prompt, apiKey: string, startedAt: number, corsOrigin: string | null): Promise<Response> {
+  const model = process.env.ANTHROPIC_MODEL || ANTHROPIC_DEFAULT_MODEL;
+  const effort = resolveEffort(process.env.ANTHROPIC_EFFORT);
+  const remaining = DEADLINE_MS - (Date.now() - startedAt);
+  const client = new Anthropic({ apiKey, maxRetries: 0, timeout: Math.max(remaining, 1000) });
+  let failure: AnthropicErrorKind | 'blocked' | 'empty';
+  try {
+    const message = await client.beta.messages.create(buildAnthropicParams(prompt, { model, effort }));
+    const reply = readAnthropicReply(message);
+    if (reply.ok) return json(200, { reply: tidyReply(reply.text), model: message.model }, corsOrigin);
+    failure = reply.kind;
+    console.error(`Anthropic ${model} reply`, failure, message.stop_reason);
+  } catch (err) {
+    failure = classifyAnthropicError(err);
+    // Hanya jenis & status galat yang dicatat, bukan isi pesan siswa.
+    console.error(`Anthropic ${model} error`, failure, err instanceof Anthropic.APIError ? err.status : '');
+  }
+  const result = ANTHROPIC_USER_ERRORS[failure];
+  return json(result.status, { error: result.message }, corsOrigin);
+}

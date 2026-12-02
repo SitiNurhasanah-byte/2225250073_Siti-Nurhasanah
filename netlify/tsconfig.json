@@ -13,5 +13,5 @@
     "allowImportingTsExtensions": false,
     "types": ["node"]
   },
-  "include": ["functions", "../src/lib/ai/prompt.ts", "../src/lib/ai/gemini.ts"]
+  "include": ["functions", "../src/lib/ai/prompt.ts", "../src/lib/ai/gemini.ts", "../src/lib/ai/anthropic.ts", "../src/lib/ai/provider.ts", "../src/lib/ai/cloudflare.ts"]
 }
