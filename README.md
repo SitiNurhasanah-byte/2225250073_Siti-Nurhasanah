@@ -48,7 +48,7 @@ Untuk mencoba fungsi AI di laptop: jalankan `npx netlify dev`, lalu buka http://
 
 ### Alamat web
 
-**https://sitinurhasanah-byte.github.io/2225250073_Siti-Nurhasanah/**
+**https://garisku.netlify.app**
 
 Setiap `git push` ke branch `main` otomatis menjalankan tes, membangun, dan memperbarui aplikasi melalui GitHub Actions.
 
